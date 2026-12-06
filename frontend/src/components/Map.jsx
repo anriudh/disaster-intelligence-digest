@@ -13,24 +13,6 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
 });
 
-const getMarkerColor = (severity) => {
-  switch (severity) {
-    case 'HIGH': return 'red';
-    case 'MODERATE': return 'orange';
-    case 'LOW': return 'green';
-    default: return 'blue';
-  }
-}
-
-const customIcon = (color) => new L.Icon({
-  iconUrl: `https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-${color}.png`,
-  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
-  iconSize: [25, 41],
-  iconAnchor: [12, 41],
-  popupAnchor: [1, -34],
-  shadowSize: [41, 41]
-});
-
 const Map = () => {
   const [events, setEvents] = useState([])
   const [filteredEvents, setFilteredEvents] = useState([])
@@ -97,18 +79,11 @@ const Map = () => {
           <Marker 
             key={event.id} 
             position={[event.lat, event.lon]}
-            icon={customIcon(getMarkerColor(event.severity_label))}
           >
             <Popup>
               <div className="p-1">
                 <h4 className="font-bold">{event.title}</h4>
                 <p className="text-sm text-gray-600">{event.category}</p>
-                <p className={`text-sm font-semibold ${
-                  event.severity_label === 'HIGH' ? 'text-red-600' : 
-                  event.severity_label === 'MODERATE' ? 'text-orange-600' : 'text-green-600'
-                }`}>
-                  Severity: {event.severity_label}
-                </p>
                 <Link to={`/events/${event.id}`} className="text-blue-500 hover:underline mt-2 inline-block">
                   View Details
                 </Link>

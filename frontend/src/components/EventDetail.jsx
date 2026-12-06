@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import api from '../api/client'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 
 const EventDetail = () => {
   const { id } = useParams()
@@ -25,12 +24,6 @@ const EventDetail = () => {
   if (loading) return <div className="p-8 text-center">Loading event details...</div>
   if (!event) return <div className="p-8 text-center text-red-500">Event not found.</div>
 
-  // Prepare SHAP data for chart
-  const shapData = event.shap_values ? Object.entries(event.shap_values).map(([name, value]) => ({
-    name: name.replace(/_/g, ' '),
-    value: parseFloat(value.toFixed(4))
-  })).sort((a, b) => Math.abs(b.value) - Math.abs(a.value)) : []
-
   const digest = event.gemini_digest || null
 
   return (
@@ -42,12 +35,6 @@ const EventDetail = () => {
           <h1 className="text-3xl font-bold mb-2">{event.title}</h1>
           <div className="flex space-x-2">
             <span className="px-3 py-1 bg-gray-100 rounded-full text-sm font-medium">{event.category}</span>
-            <span className={`px-3 py-1 rounded-full text-sm font-bold ${
-              event.severity_label === 'HIGH' ? 'bg-red-100 text-red-700' : 
-              event.severity_label === 'MODERATE' ? 'bg-orange-100 text-orange-700' : 'bg-green-100 text-green-700'
-            }`}>
-              Severity: {event.severity_label} ({ (event.severity_score * 100).toFixed(1) }%)
-            </span>
           </div>
         </div>
         <div className="text-right text-sm text-gray-500">
@@ -72,10 +59,6 @@ const EventDetail = () => {
                   <p className="text-gray-800">{digest.where}</p>
                 </div>
                 <div>
-                  <h3 className="font-semibold text-gray-700">Severity Rationale</h3>
-                  <p className="text-gray-800 italic">{digest.severity_rationale}</p>
-                </div>
-                <div>
                   <h3 className="font-semibold text-gray-700">Agency Response</h3>
                   <p className="text-gray-800">{digest.agency_response}</p>
                 </div>
@@ -87,7 +70,7 @@ const EventDetail = () => {
             ) : (
               <div className="p-4 bg-gray-50 rounded">
                 <h3 className="font-semibold mb-2">Automated Summary</h3>
-                <p className="text-gray-700">{event.nlp_summary || "No automated summary available for this level of severity."}</p>
+                <p className="text-gray-700">{event.nlp_summary || "No automated summary available for this event."}</p>
               </div>
             )}
           </section>
@@ -104,27 +87,14 @@ const EventDetail = () => {
           </section>
         </div>
 
-        {/* Right Column: Model Explainability & Metadata */}
+        {/* Right Column: Metadata */}
         <div className="space-y-8">
-          <section>
-            <h2 className="text-xl font-bold mb-4 border-b pb-2">Model Rationale (SHAP)</h2>
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={shapData} layout="vertical" margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis type="number" />
-                  <YAxis type="category" dataKey="name" width={80} tick={{ fontSize: 10 }} />
-                  <Tooltip />
-                  <Bar dataKey="value">
-                    {shapData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.value > 0 ? '#ef4444' : '#10b981'} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-            <p className="text-xs text-gray-500 mt-2">Red indicates features increasing severity score, green indicates decreasing.</p>
-          </section>
+          {event.severity_status === 'withheld_unvalidated_model' && (
+            <section className="p-4 rounded border border-amber-200 bg-amber-50 text-sm text-amber-900">
+              <h2 className="font-bold mb-1">Severity rating withheld</h2>
+              <p>The severity model has not yet been validated on real labelled events, so no rating is shown.</p>
+            </section>
+          )}
 
           <section className="bg-gray-50 p-4 rounded">
             <h2 className="text-lg font-bold mb-3">Enrichment Data</h2>
