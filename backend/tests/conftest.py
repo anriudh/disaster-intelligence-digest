@@ -6,6 +6,11 @@ import types
 
 import pytest
 
+# The NLP modules load Hugging Face models at import, which pytest does while
+# collecting, before marker filtering. Keep the hub offline so a test run never
+# downloads a model; set HF_HUB_OFFLINE=0 to allow it deliberately.
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+
 from backend.app.db import database
 
 COMMITTED_DB = os.path.abspath(database.DB_PATH)
