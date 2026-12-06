@@ -9,6 +9,7 @@ def test_haversine():
     dist = haversine(nyc[0], nyc[1], london[0], london[1])
     assert 5500 < dist < 5650
 
+@pytest.mark.network
 @pytest.mark.asyncio
 async def test_fetch_eonet_events():
     events = await fetch_eonet_events(limit=10)
@@ -26,12 +27,13 @@ async def test_fetch_eonet_events():
             assert cat in ALLOWED_CATEGORIES
             assert cat not in ["Sea and Lake Ice", "Icebergs", "Dust and Haze"]
 
-class MockGDACSEvent:
-    def __init__(self, eventtype, lat, lon, fromdate):
-        self.eventtype = eventtype
-        self.totallat = lat
-        self.totallon = lon
-        self.fromdate = fromdate
+def gdacs_feature(eventtype, lat, lon, fromdate):
+    """Build a GDACS event in the GeoJSON feature shape that gdacs-api 2.0.0 returns."""
+    return {
+        "type": "Feature",
+        "geometry": {"type": "Point", "coordinates": [lon, lat]},
+        "properties": {"eventtype": eventtype, "fromdate": fromdate},
+    }
 
 def test_match_events():
     # Mock EONET event (Wildfire in Arizona)
@@ -45,16 +47,34 @@ def test_match_events():
     
     # Mock GDACS events
     # 1. Correct match
-    g1 = MockGDACSEvent("WF", "32.1", "-110.1", "2024-06-01T10:00:00Z")
+    g1 = gdacs_feature("WF", 32.1, -110.1, "2024-06-01T10:00:00Z")
     # 2. Wrong type
-    g2 = MockGDACSEvent("EQ", "32.1", "-110.1", "2024-06-01T10:00:00Z")
+    g2 = gdacs_feature("EQ", 32.1, -110.1, "2024-06-01T10:00:00Z")
     # 3. Too far
-    g3 = MockGDACSEvent("WF", "35.0", "-115.0", "2024-06-01T10:00:00Z")
+    g3 = gdacs_feature("WF", 35.0, -115.0, "2024-06-01T10:00:00Z")
     # 4. Too late
-    g4 = MockGDACSEvent("WF", "32.1", "-110.1", "2024-06-10T10:00:00Z")
+    g4 = gdacs_feature("WF", 32.1, -110.1, "2024-06-10T10:00:00Z")
     
     match = match_events(eonet_event, [g1, g2, g3, g4])
     assert match == g1
     
     no_match = match_events(eonet_event, [g2, g3, g4])
     assert no_match is None
+
+
+async def test_run_ingestion_survives_malformed_event(monkeypatch):
+    from backend.app.pipeline import ingest
+
+    good = {"id": "EONET_1", "categories": [{"title": "Wildfires"}], "sources": [],
+            "geometry": [{"date": "2024-06-01T12:00:00Z", "type": "Point", "coordinates": [-110.0, 32.0]}]}
+    bad = {"id": "EONET_BAD", "categories": [{"title": "Wildfires"}], "sources": [], "geometry": []}
+
+    async def fake_fetch(limit=100):
+        return [bad, good]
+
+    monkeypatch.setattr(ingest, "fetch_eonet_events", fake_fetch)
+    monkeypatch.setattr(ingest, "get_gdacs_events", lambda: [gdacs_feature("WF", 32.1, -110.1, "2024-06-01T10:00:00Z")])
+    results = await ingest.run_ingestion()
+    assert [r["eonet"]["id"] for r in results] == ["EONET_BAD", "EONET_1"]
+    assert results[0]["gdacs"] is None
+    assert results[1]["gdacs"] is not None

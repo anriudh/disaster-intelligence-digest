@@ -21,6 +21,13 @@ if GEMINI_API_KEY:
     except Exception as e:
         logger.error(f"Failed to initialize Gemini client: {e}")
 
+def digests_enabled() -> bool:
+    """
+    Digest generation is paused unless DIGEST_GENERATION_ENABLED=true: the
+    digests are gated on, and restate, the unvalidated severity rating.
+    """
+    return os.getenv("DIGEST_GENERATION_ENABLED", "false").strip().lower() == "true"
+
 def check_quota() -> bool:
     """
     Checks if the daily quota of 80 calls has been reached.
@@ -83,6 +90,8 @@ async def generate_digest(event_data: dict):
     No markdown. No preamble. JSON only.
     """
 
+    # Every attempt counts against the quota, whether or not it yields a digest
+    increment_quota()
     try:
         response = client.models.generate_content(
             model="gemini-2.5-flash",
@@ -98,7 +107,6 @@ async def generate_digest(event_data: dict):
             text = text.split("```")[1].split("```")[0]
         
         digest = json.loads(text.strip())
-        increment_quota()
         return digest
     except Exception as e:
         logger.error(f"Error generating Gemini digest: {e}")

@@ -1,7 +1,7 @@
 import math
 import httpx
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from gdacs.api import GDACSAPIReader
 
 # EONET Category to GDACS Type Mapping
@@ -31,6 +31,39 @@ def haversine(lat1, lon1, lat2, lon2):
     r = 6371 # Radius of earth in kilometers. Use 3956 for miles
     return c * r
 
+def parse_date(value: str) -> datetime:
+    """Parses an ISO date; dates without a timezone are taken as UTC."""
+    value = value.replace("Z", "+00:00")
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        parsed = datetime.strptime(value[:19], "%Y-%m-%dT%H:%M:%S")
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+def point_of(geometry: dict):
+    """
+    Returns (lat, lon) for a GeoJSON Point, or the mean of the outer ring's
+    vertices for a Polygon.
+    """
+    coords = geometry["coordinates"]
+    if geometry.get("type") == "Polygon":
+        ring = coords[0]
+        if len(ring) > 1 and ring[0] == ring[-1]:
+            ring = ring[:-1]
+        return sum(p[1] for p in ring) / len(ring), sum(p[0] for p in ring) / len(ring)
+    return coords[1], coords[0]
+
+def event_timeline(eonet_event: dict):
+    """
+    Returns (first_seen, last_updated, latest_geometry) for an EONET event,
+    independent of the order its geometry points are listed in.
+    """
+    points = [g for g in eonet_event.get("geometry") or [] if g.get("date")]
+    if not points:
+        raise ValueError(f"Event {eonet_event.get('id')} has no dated geometry")
+    ordered = sorted(points, key=lambda g: parse_date(g["date"]))
+    return ordered[0]["date"], ordered[-1]["date"], ordered[-1]
+
 async def fetch_eonet_events(limit=100):
     url = f"https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit={limit}"
     async with httpx.AsyncClient() as client:
@@ -46,6 +79,17 @@ async def fetch_eonet_events(limit=100):
                 filtered_events.append(event)
         
         return filtered_events
+
+async def fetch_eonet_event(event_id: str) -> dict:
+    """Fetches one EONET event by ID, open or closed (the lookup for stale events)."""
+    url = f"https://eonet.gsfc.nasa.gov/api/v3/events/{event_id}"
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.get(url)
+        response.raise_for_status()
+        record = response.json()
+    if record.get("id") != event_id:
+        raise ValueError(f"Lookup for {event_id} returned {record.get('id')!r}")
+    return record
 
 def get_gdacs_events():
     client = GDACSAPIReader()
@@ -64,15 +108,10 @@ def match_events(eonet_event, gdacs_events):
     if not gdacs_type:
         return None
     
-    eonet_geo = eonet_event["geometry"][0]
-    eonet_lat = eonet_geo["coordinates"][1]
-    eonet_lon = eonet_geo["coordinates"][0]
-    eonet_date_str = eonet_geo["date"].replace("Z", "+00:00")
-    try:
-        eonet_date = datetime.fromisoformat(eonet_date_str)
-    except ValueError:
-        # Handle cases where EONET might return a different format
-        eonet_date = datetime.strptime(eonet_date_str[:19], "%Y-%m-%dT%H:%M:%S")
+    # Compare against the event's latest observation; polygons use their centre
+    _, eonet_date_str, latest = event_timeline(eonet_event)
+    eonet_lat, eonet_lon = point_of(latest)
+    eonet_date = parse_date(eonet_date_str)
     
     for g_event in gdacs_events:
         props = g_event.get("properties", {})
@@ -80,23 +119,23 @@ def match_events(eonet_event, gdacs_events):
         if props.get("eventtype") != gdacs_type:
             continue
             
-        # Check distance
-        geom = g_event.get("geometry", {})
-        coords = geom.get("coordinates", [0, 0])
-        g_lon, g_lat = coords[0], coords[1]
-        distance = haversine(eonet_lat, eonet_lon, g_lat, g_lon)
-        
-        if distance > 100:
-            continue
-            
-        # Check date overlap (within 3 days)
-        g_date_str = props.get("fromdate", "").replace("Z", "+00:00")
-        if not g_date_str:
-            continue
         try:
-            g_date = datetime.fromisoformat(g_date_str)
-        except ValueError:
-            g_date = datetime.strptime(g_date_str[:19], "%Y-%m-%dT%H:%M:%S")
+            # Check distance
+            geom = g_event.get("geometry") or {}
+            g_lat, g_lon = point_of(geom)
+            distance = haversine(eonet_lat, eonet_lon, g_lat, g_lon)
+
+            if distance > 100:
+                continue
+
+            # Check date overlap (within 3 days); dates without a timezone are UTC
+            g_date_str = props.get("fromdate") or ""
+            if not g_date_str:
+                continue
+            g_date = parse_date(g_date_str)
+        except (KeyError, IndexError, TypeError, ValueError) as e:
+            print(f"Skipping malformed GDACS event {props.get('eventid')}: {e}")
+            continue
             
         if abs((eonet_date - g_date).days) <= 3:
             return g_event
@@ -109,7 +148,12 @@ async def run_ingestion():
     
     results = []
     for e_event in eonet_events:
-        matched = match_events(e_event, gdacs_events)
+        try:
+            matched = match_events(e_event, gdacs_events)
+        except (KeyError, IndexError, TypeError, ValueError) as e:
+            # Left for the orchestrator to process (and report) on its own
+            print(f"Could not match {e_event.get('id')} against GDACS: {e}")
+            matched = None
         results.append({
             "eonet": e_event,
             "gdacs": matched
