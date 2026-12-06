@@ -1,3 +1,4 @@
+import html
 import math
 import httpx
 import asyncio
@@ -73,6 +74,12 @@ EONET_CATEGORY_IDS = {
     "Earthquakes": "earthquakes",
 }
 
+def clean_title(event: dict) -> dict:
+    """EONET sends titles HTML-escaped ("&amp;"); store them as plain text."""
+    if isinstance(event.get("title"), str):
+        event["title"] = html.unescape(event["title"])
+    return event
+
 async def fetch_eonet_events(limit=50):
     """
     Fetches open EONET events with one query per category (up to `limit` each),
@@ -102,7 +109,7 @@ async def fetch_eonet_events(limit=50):
             if event["id"] in seen:
                 continue
             seen.add(event["id"])
-            filtered_events.append(event)
+            filtered_events.append(clean_title(event))
     return filtered_events
 
 async def fetch_eonet_event(event_id: str) -> dict:
@@ -114,7 +121,7 @@ async def fetch_eonet_event(event_id: str) -> dict:
         record = response.json()
     if record.get("id") != event_id:
         raise ValueError(f"Lookup for {event_id} returned {record.get('id')!r}")
-    return record
+    return clean_title(record)
 
 def get_gdacs_events():
     client = GDACSAPIReader()
