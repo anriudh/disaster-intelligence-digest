@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    { "source": "/api/events", "destination": "/snapshot/events.json" },
+    { "source": "/api/events/:id", "destination": "/snapshot/events/:id.json" },
+    { "source": "/api/trends", "destination": "/snapshot/trends.json" },
+    { "source": "/((?!api/|snapshot/).*)", "destination": "/index.html" }
+  ]
+}

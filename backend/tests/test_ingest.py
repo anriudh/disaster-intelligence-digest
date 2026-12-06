@@ -27,6 +27,41 @@ async def test_fetch_eonet_events():
             assert cat in ALLOWED_CATEGORIES
             assert cat not in ["Sea and Lake Ice", "Icebergs", "Dust and Haze"]
 
+async def test_fetch_eonet_events_queries_each_category(monkeypatch):
+    import httpx
+    from backend.app.pipeline import ingest
+
+    def ev(event_id, title):
+        return {"id": event_id, "categories": [{"title": title}]}
+
+    # Per-category responses; EONET_SHARED appears under two categories,
+    # and EONET_ICE is a multi-category event led by a category we drop.
+    responses = {
+        "wildfires": [ev("EONET_W1", "Wildfires"), ev("EONET_W2", "Wildfires")],
+        "severeStorms": [ev("EONET_S1", "Severe Storms"), ev("EONET_SHARED", "Floods")],
+        "volcanoes": [ev("EONET_V1", "Volcanoes")],
+        "floods": [ev("EONET_SHARED", "Floods"), ev("EONET_ICE", "Sea and Lake Ice")],
+        "earthquakes": [],
+    }
+    requests = []
+
+    def handler(request):
+        requests.append(request.url.params)
+        return httpx.Response(200, json={"events": responses[request.url.params["category"]]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(ingest.httpx, "AsyncClient",
+                        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+
+    events = await ingest.fetch_eonet_events(limit=7)
+
+    assert sorted(p["category"] for p in requests) == sorted(responses)
+    assert all(p["status"] == "open" and p["limit"] == "7" for p in requests)
+    ids = [e["id"] for e in events]
+    assert sorted(ids) == ["EONET_S1", "EONET_SHARED", "EONET_V1", "EONET_W1", "EONET_W2"]
+    assert len(ids) == len(set(ids))
+
+
 def gdacs_feature(eventtype, lat, lon, fromdate):
     """Build a GDACS event in the GeoJSON feature shape that gdacs-api 2.0.0 returns."""
     return {

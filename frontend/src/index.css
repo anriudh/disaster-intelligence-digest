@@ -2,8 +2,147 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Leaflet map height */
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-canvas text-ink font-sans;
+    font-feature-settings: "cv05", "ss03";
+  }
+  :focus-visible {
+    outline: 2px solid theme('colors.accent.DEFAULT');
+    outline-offset: 2px;
+  }
+}
+
+/* ---------- Leaflet ---------- */
 .leaflet-container {
   width: 100%;
   height: 100%;
+  font-family: inherit;
+  background: #dde5ee;
+}
+.leaflet-control-zoom.leaflet-bar {
+  border: none;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: theme('boxShadow.float');
+}
+.leaflet-control-zoom a,
+.leaflet-control-zoom a:hover {
+  width: 36px !important;
+  height: 36px !important;
+  line-height: 34px !important;
+  font-size: 18px !important;
+  font-weight: 400;
+  color: theme('colors.ink') !important;
+  background: rgba(255, 255, 255, 0.92) !important;
+  backdrop-filter: blur(20px);
+  border-bottom: 1px solid theme('colors.separator') !important;
+}
+.leaflet-control-zoom a:last-child { border-bottom: none !important; }
+.leaflet-control-zoom a:hover { background: #fff !important; }
+.leaflet-control-attribution {
+  font-size: 10px;
+  color: theme('colors.tertiary');
+  background: rgba(255, 255, 255, 0.7) !important;
+  border-top-left-radius: 8px;
+  padding: 1px 8px !important;
+}
+.leaflet-control-attribution a { color: theme('colors.secondary'); }
+
+/* Markers are plain divIcons; their look lives in the classes below */
+.leaflet-div-icon.dig-icon { background: transparent; border: none; }
+
+.dig-pin {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: #fff;
+  color: theme('colors.ink');
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 2px 6px rgba(0, 0, 0, 0.18);
+  transition: transform 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+}
+.dig-pin:hover { transform: scale(1.12); }
+.dig-pin.is-selected {
+  background: theme('colors.ink');
+  color: #fff;
+  transform: scale(1.18);
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.9), 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+.dig-cluster {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: rgba(29, 29, 31, 0.88);
+  color: #fff;
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 5px rgba(29, 29, 31, 0.14), 0 4px 14px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(8px);
+  transition: transform 0.18s ease;
+}
+.dig-cluster:hover { transform: scale(1.08); }
+
+/* Popup: an iOS-style callout */
+.dig-popup .leaflet-popup-content-wrapper {
+  border-radius: 16px;
+  padding: 0;
+  box-shadow: theme('boxShadow.float');
+}
+.dig-popup .leaflet-popup-content { margin: 0; width: 304px !important; font-size: inherit; line-height: inherit; }
+.dig-popup .leaflet-popup-tip { box-shadow: none; }
+.dig-popup .leaflet-popup-close-button { display: none; }
+/* Animate the inner parts only: Leaflet positions .leaflet-popup itself with a transform */
+.dig-popup .leaflet-popup-content-wrapper,
+.dig-popup .leaflet-popup-tip-container { animation: dig-pop 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both; transform-origin: bottom center; }
+@keyframes dig-pop { from { opacity: 0; transform: scale(0.94) translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* ---------- Loaders ---------- */
+.globe-meridian {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: globe-spin 3.2s linear infinite;
+}
+@keyframes globe-spin {
+  0% { transform: scaleX(1); opacity: 0.15; }
+  25% { transform: scaleX(0.02); opacity: 1; }
+  50% { transform: scaleX(-1); opacity: 0.15; }
+  75% { transform: scaleX(0.02); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 0.15; }
+}
+
+.chart-bar {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: chart-grow 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes chart-grow {
+  0%, 100% { transform: scaleY(0.25); }
+  50% { transform: scaleY(1); }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, rgba(118,118,128,0.10) 0%, rgba(118,118,128,0.18) 50%, rgba(118,118,128,0.10) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
 }

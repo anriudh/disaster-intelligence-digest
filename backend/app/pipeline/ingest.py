@@ -64,21 +64,46 @@ def event_timeline(eonet_event: dict):
     ordered = sorted(points, key=lambda g: parse_date(g["date"]))
     return ordered[0]["date"], ordered[-1]["date"], ordered[-1]
 
-async def fetch_eonet_events(limit=100):
-    url = f"https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit={limit}"
-    async with httpx.AsyncClient() as client:
-        response = await client.get(url)
-        response.raise_for_status()
-        data = response.json()
-        events = data.get("events", [])
-        
-        filtered_events = []
+# EONET category IDs for the `category` query parameter
+EONET_CATEGORY_IDS = {
+    "Wildfires": "wildfires",
+    "Severe Storms": "severeStorms",
+    "Volcanoes": "volcanoes",
+    "Floods": "floods",
+    "Earthquakes": "earthquakes",
+}
+
+async def fetch_eonet_events(limit=50):
+    """
+    Fetches open EONET events with one query per category (up to `limit` each),
+    so a busy category such as wildfires cannot crowd out the others.
+    Results are merged and de-duplicated by event id.
+    """
+    base = "https://eonet.gsfc.nasa.gov/api/v3/events"
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        async def fetch_category(category_id):
+            response = await client.get(
+                base, params={"status": "open", "category": category_id, "limit": limit}
+            )
+            response.raise_for_status()
+            return response.json().get("events", [])
+
+        batches = await asyncio.gather(
+            *(fetch_category(EONET_CATEGORY_IDS[title]) for title in ALLOWED_CATEGORIES)
+        )
+
+    filtered_events = []
+    seen = set()
+    for events in batches:
         for event in events:
-            category = event["categories"][0]["title"]
-            if category in ALLOWED_CATEGORIES:
-                filtered_events.append(event)
-        
-        return filtered_events
+            # match_events keys on the first category, so keep that rule here
+            if event["categories"][0]["title"] not in ALLOWED_CATEGORIES:
+                continue
+            if event["id"] in seen:
+                continue
+            seen.add(event["id"])
+            filtered_events.append(event)
+    return filtered_events
 
 async def fetch_eonet_event(event_id: str) -> dict:
     """Fetches one EONET event by ID, open or closed (the lookup for stale events)."""
