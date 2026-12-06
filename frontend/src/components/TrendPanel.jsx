@@ -14,7 +14,7 @@ function Stat({ label, value, note }) {
     <div className="rounded-card bg-white p-5 shadow-card">
       <p className="text-[13px] font-medium text-secondary">{label}</p>
       <p className="mt-2 truncate text-[28px] font-semibold leading-none tracking-title text-ink tabular-nums">{value}</p>
-      {note && <p className="mt-2 truncate text-[12.5px] text-tertiary">{note}</p>}
+      {note && <p className="mt-2 text-[12.5px] leading-snug text-tertiary">{note}</p>}
     </div>
   )
 }

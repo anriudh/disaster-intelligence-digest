@@ -141,6 +141,17 @@ function FocusController({ focus, markerRefs, pendingOpenRef }) {
   return null
 }
 
+// Escape closes the open callout, as clicking the map does.
+function CloseOnEscape() {
+  const map = useMap()
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') map.closePopup() }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [map])
+  return null
+}
+
 // On first load, frames all events in the part of the map the sidebar does not cover.
 function FitToEvents({ events, skip }) {
   const map = useMap()
@@ -249,7 +260,7 @@ function PanelBody({ status, events, visible, counts, hidden, toggleCategory, qu
 
 // ---------- Page ----------
 const Map = () => {
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const [events, setEvents] = useState([])
   const [status, setStatus] = useState('loading') // loading | ready | error
   const [query, setQuery] = useState('')
@@ -259,7 +270,8 @@ const Map = () => {
   const [sheetOpen, setSheetOpen] = useState(false)
   const markerRefs = useRef({})
   const pendingOpenRef = useRef(null)
-  const requestedId = params.get('event')
+  // Read once: the param is dropped when its callout closes, and that must not refetch
+  const [requestedId] = useState(() => params.get('event'))
 
   const fetchEvents = useCallback(() => {
     api.get('/api/events')
@@ -294,7 +306,21 @@ const Map = () => {
   })
   const clearFilters = () => { setHidden(new Set()); setQuery('') }
   const pick = (e) => { setSheetOpen(false); setFocus({ event: e }) }
-  const onClose = (id) => setSelectedId((current) => (current === id ? null : current))
+  // ?event= only names the callout opened on load: drop it once that callout closes or
+  // another opens (a pin unmounted mid-flight never fires popupclose), so reloads are not stale
+  const dropEventParam = () => {
+    const next = new URLSearchParams(params)
+    next.delete('event')
+    setParams(next, { replace: true })
+  }
+  const onOpen = (id) => {
+    setSelectedId(id)
+    if (params.has('event') && params.get('event') !== id) dropEventParam()
+  }
+  const onClose = (id) => {
+    setSelectedId((current) => (current === id ? null : current))
+    if (params.has('event')) dropEventParam()
+  }
 
   const panel = { status, events, visible, counts, hidden, toggleCategory, query, setQuery, selectedId, onPick: pick, clearFilters }
   const categoryCount = Object.keys(counts).length
@@ -306,9 +332,10 @@ const Map = () => {
         <WorldLayer />
         {window.innerWidth >= 768 && <ZoomControl position="bottomright" />}
         {status === 'ready' && (
-          <ClusterLayer events={visible} selectedId={selectedId} onOpen={setSelectedId} onClose={onClose} markerRefs={markerRefs} pendingOpenRef={pendingOpenRef} />
+          <ClusterLayer events={visible} selectedId={selectedId} onOpen={onOpen} onClose={onClose} markerRefs={markerRefs} pendingOpenRef={pendingOpenRef} />
         )}
         <FitToEvents events={events} skip={Boolean(requestedId)} />
+        <CloseOnEscape />
         <FocusController focus={focus} markerRefs={markerRefs} pendingOpenRef={pendingOpenRef} />
       </MapContainer>
 
@@ -331,7 +358,7 @@ const Map = () => {
           <span className="h-1 w-9 rounded-full bg-black/15" />
           <span className="mt-2 flex w-full items-center justify-between">
             <span className="text-[17px] font-semibold tracking-title text-ink">
-              {status === 'ready' ? `${visible.length} events` : status === 'error' ? 'Events unavailable' : 'Loading events'}
+              {status === 'ready' ? `${visible.length} ${visible.length === 1 ? 'event' : 'events'}` : status === 'error' ? 'Events unavailable' : 'Loading events'}
             </span>
             <ChevronUp size={20} className={`text-secondary transition-transform ${sheetOpen ? 'rotate-180' : ''}`} />
           </span>
