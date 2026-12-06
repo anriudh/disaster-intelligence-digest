@@ -79,6 +79,22 @@ async def test_absence_marks_not_observed_but_keeps_open(pipeline, client):
     assert row("events", "id", "EONET_2") is not None
 
 
+async def test_trends_count_the_listed_events(pipeline, client):
+    await pipeline.run(eonet_event("EONET_1"), eonet_event("EONET_2"), eonet_event("EONET_3"))
+    await pipeline.run(eonet_event("EONET_1"), eonet_event("EONET_3"))
+    old = (datetime.now(timezone.utc) - timedelta(days=31)).isoformat(timespec="seconds")
+    conn = get_db()
+    conn.execute("UPDATE events SET last_seen = ? WHERE id = 'EONET_2'", (old,))
+    conn.execute("UPDATE events SET status = 'closed' WHERE id = 'EONET_3'")
+    conn.commit()
+    conn.close()
+
+    listed = client.get("/api/events").json()["events"]
+    trends = client.get("/api/trends").json()["category_trends"]
+    assert [e["id"] for e in listed] == ["EONET_1"]
+    assert trends == [{"category": listed[0]["category"], "count": 1}]
+
+
 async def test_empty_feed_marks_everything_not_observed(pipeline):
     await pipeline.run(eonet_event("EONET_1"))
     await pipeline.run()

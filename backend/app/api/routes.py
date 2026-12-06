@@ -18,23 +18,26 @@ WITHHELD_DIGEST_FIELDS = ("severity_rationale",)
 
 # Open events missing from the feed stay listed this long after they were last seen
 UNOBSERVED_LISTING_DAYS = 30
+# The events the map lists; trends count the same set
+LISTED_EVENTS = "e.status = 'open' AND (e.observation_state IS NOT 'not_observed' OR e.last_seen >= ?)"
+
+def listing_cutoff() -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=UNOBSERVED_LISTING_DAYS)).isoformat(timespec="seconds")
 
 @router.get("/events")
 @limiter.limit(READ_LIMIT)
 async def get_events(request: Request):
     conn = get_db()
     cursor = conn.cursor()
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=UNOBSERVED_LISTING_DAYS)).isoformat(timespec="seconds")
     # 'null' is how digests that were never generated used to be stored.
-    query = """
+    query = f"""
         SELECT e.*,
                (a.gemini_digest IS NOT NULL AND a.gemini_digest != 'null') as has_digest
         FROM events e
         LEFT JOIN event_analysis a ON e.id = a.event_id
-        WHERE e.status = 'open'
-          AND (e.observation_state IS NOT 'not_observed' OR e.last_seen >= ?)
+        WHERE {LISTED_EVENTS}
     """
-    cursor.execute(query, (cutoff,))
+    cursor.execute(query, (listing_cutoff(),))
     rows = cursor.fetchall()
     conn.close()
     
@@ -80,13 +83,13 @@ async def get_event_detail(request: Request, event_id: str):
 async def get_trends(request: Request):
     conn = get_db()
     cursor = conn.cursor()
-    # Simple aggregation by category
-    query = """
-        SELECT category, COUNT(*) as count
-        FROM events
-        GROUP BY category
+    query = f"""
+        SELECT e.category, COUNT(*) as count
+        FROM events e
+        WHERE {LISTED_EVENTS}
+        GROUP BY e.category
     """
-    cursor.execute(query)
+    cursor.execute(query, (listing_cutoff(),))
     rows = cursor.fetchall()
     category_trends = [dict(row) for row in rows]
     
