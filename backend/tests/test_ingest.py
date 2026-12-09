@@ -62,6 +62,29 @@ async def test_fetch_eonet_events_queries_each_category(monkeypatch):
     assert len(ids) == len(set(ids))
 
 
+async def test_fetched_titles_are_html_unescaped(monkeypatch):
+    import httpx
+    from backend.app.pipeline import ingest
+
+    escaped = "Prescribed Fire Holly Springs 119-1 &amp; 84-2 RX"
+
+    def handler(request):
+        event = {"id": "EONET_A1", "title": escaped, "categories": [{"title": "Wildfires"}]}
+        if request.url.path.endswith("/EONET_A1"):
+            return httpx.Response(200, json=event)
+        events = [event] if request.url.params["category"] == "wildfires" else []
+        return httpx.Response(200, json={"events": events})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(ingest.httpx, "AsyncClient",
+                        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+
+    expected = "Prescribed Fire Holly Springs 119-1 & 84-2 RX"
+    events = await ingest.fetch_eonet_events()
+    assert [e["title"] for e in events] == [expected]
+    assert (await ingest.fetch_eonet_event("EONET_A1"))["title"] == expected
+
+
 def gdacs_feature(eventtype, lat, lon, fromdate):
     """Build a GDACS event in the GeoJSON feature shape that gdacs-api 2.0.0 returns."""
     return {
